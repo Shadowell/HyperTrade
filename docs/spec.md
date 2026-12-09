@@ -1,3 +1,7 @@
+# 037 递归研究方法比较
+
+同一母策略冻结两臂，只有方向排序不同。以 BitPro 同窗回测和独立 Paper 裁决区分学习证据及晋级证据，后继规则只能在新任务上比较。见[实验合同](../specs/037-recursive-research-policy/spec.md)。
+
 # 036 无头运行时内存占用治理与窄列投影架构（2026-11-18）
 
 1. **冷启动重型依赖按需懒加载**（`research/co_steer.py`、`backtest/engine.py`、`global_market/sources/yfinance_source.py`）：

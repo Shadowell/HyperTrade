@@ -1,3 +1,7 @@
+## 2026-12-09 研究方向规则递归实验
+
+已接入隔离 AVO 双轮研究、历史可见性过滤和可回滚的研究配置。测试适配器已验证首轮失败生成子版本，第二轮在新任务中实际改变候选选择。真实交易效果单独以实验账本为准。
+
 ## 2026-11-18：运行时内存占用深度优化（重型库按需懒加载、glibc Arena 抑制与定期 Trim、RAG/记忆/进化窄列 SQL 投影）
 
 - **背景**：线上观测发现 HyperTrade 在无头模式下不存储本地 K 线（行情/回测均经 BitPro MCP 获取），但 `hypertrade-api` 与 `hypertrade-worker` 常驻物理内存（RSS）依然偏高。根因拆解确认四项非 K 线内存源：① `hypertrade.main` 与 `hypertrade.worker` 冷启动导入链顶层连带加载 `pandas`、`numpy`、`pyarrow`、`backtrader` 与 `yfinance`，导致双进程在零业务负载下即各自占用 `~307 MB`；② 多线程 `asyncio.to_thread` JSON 反序列化在 Linux glibc 默认 `8 * CPU` arena 策略下产生高水位堆驻留，Python `pymalloc` 释放对象后物理页不主动归还 OS；③ `RagService.search_hybrid` 与 `LayeredMemoryService.retrieve_context_for_task`/`list_episodes` 全表加载 ORM 实体（含冗余 `embedding_json`、完整正文与大 JSON 字段）并滞留 Session identity map；④ `EvolutionService._memory` 与 `MemoryService.research_context` 对最多 200 条历史 `ArcMission` 反序列化完整 `projection_json`（包含 200 笔 `evolution_context.orders.fills`、`avo.messages`、`paper_feedback` 与 `self_test_records`）。

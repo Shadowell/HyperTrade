@@ -704,3 +704,21 @@ def test_lineage_links_a_numeric_event_challenger_id(
     assert row["lineage_status"] == "linked"
     assert row["mission_id"] == ctrl.mission_id
     assert row["attempt_id"] == "attempt-9401"
+
+
+def test_as_of_excludes_race_known_or_linked_after_cutoff(ledger):
+    from datetime import UTC, timedelta
+
+    cutoff = datetime(2026, 1, 10, tzinfo=UTC)
+    earlier, later = cutoff - timedelta(days=1), cutoff + timedelta(days=1)
+    for child, observed, created, updated in (
+        ("201", earlier, earlier, earlier), ("202", earlier, earlier, later),
+        ("203", earlier, later, later), ("204", later, earlier, earlier),
+    ):
+        with ledger.db.session() as session:
+            session.add(ArcForwardOutcome(id=outcome_id("bitpro", 107, child), target_id="bitpro",
+                parent_strategy_id="107", challenger_strategy_id=child, verdict="won",
+                lineage_status="linked", ended_at=observed, created_at=created, updated_at=updated))
+    assert [r["challenger_strategy_id"] for r in ledger.evidence_for_lineage(
+        target_id="bitpro", strategy_id=107, as_of=cutoff)] == ["201"]
+    assert len(ledger.evidence_for_lineage(target_id="bitpro", strategy_id=107)) == 4

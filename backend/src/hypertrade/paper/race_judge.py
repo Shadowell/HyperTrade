@@ -1,7 +1,7 @@
 """Automated Race Judge Daemon and Relay Scheduler for BitPro paper twin strategies.
 
 Monitors running twin strategy pairs (parent vs. healed offspring/challenger),
-evaluates forward evidence gates (14-day hourly equity, drawdown, and paired sign test),
+mirrors forward evidence gates (hourly equity, drawdown, and paired sign test),
 and triggers automated handover/adoption and operator notifications.
 
 A BitPro parent can race several challengers at once (one per variant slot), each in its
@@ -9,7 +9,7 @@ own lane. The judge tracks every (parent, challenger) pair on its own, tells who
 cancelled lane (operator, the system for being far behind / failing the final exam /
 running out of time, or a sibling lane taking over) and polls observing lanes slowly:
 BitPro owns the state machine, so the judge only needs to notice changes, not re-read
-fourteen days of evidence for every lane every minute.
+the full evidence window for every lane every minute.
 """
 
 from __future__ import annotations
@@ -114,9 +114,9 @@ def _required_wins(non_tie_days: int, alpha: float) -> int | None:
     """Fewest winning days whose one-sided sign-test p-value is within alpha.
 
     Same rule as BitPro's forward gate, so a card can say where the pass line was.
-    None below the gate's ten non-tie days.
+    This is the statistical threshold only; eligibility comes from BitPro.
     """
-    if non_tie_days < 10:
+    if not 1 <= non_tie_days <= 366:
         return None
     for wins in range(non_tie_days + 1):
         tail = sum(math.comb(non_tie_days, k) for k in range(wins, non_tie_days + 1))
@@ -178,7 +178,7 @@ class RacePairRecord:
     reason: str = ""
     proof_sha256: str | None = None
     observed_hours: int | None = None
-    target_hours: int = 337
+    target_hours: int | None = None
     parent_trades: int | None = None
     challenger_trades: int | None = None
     parent_net_return_pct: float | None = None
@@ -247,7 +247,7 @@ class RacePairRecord:
             reason=data.get("reason", ""),
             proof_sha256=data.get("proof_sha256"),
             observed_hours=_opt_int(data.get("observed_hours")),
-            target_hours=int(data.get("target_hours", 337)),
+            target_hours=_opt_int(data.get("target_hours")),
             parent_trades=_opt_int(data.get("parent_trades")),
             challenger_trades=_opt_int(data.get("challenger_trades")),
             parent_net_return_pct=_opt_float(data.get("parent_net_return_pct")),
@@ -364,7 +364,7 @@ def build_race_feishu_card(
         ),
         # 系统淘汰：由 BitPro 状态机按证据结束，不是操作者取消。
         "FUTILITY": "📉 【BitPro 赛马淘汰】挑战者明显落后，已被系统淘汰",
-        "EXAM_FAILED": "📝 【BitPro 赛马淘汰】14天终考未过关，挑战者已被系统淘汰",
+        "EXAM_FAILED": "📝 【BitPro 赛马淘汰】终考未过关，挑战者已被系统淘汰",
         "TIMED_OUT": "⏱ 【BitPro 赛马淘汰】超时仍未考完，挑战者已被系统淘汰",
     }
 
@@ -403,9 +403,9 @@ def build_race_feishu_card(
             f"**最大回撤对比**: 挑战者 **{_pct(record.challenger_max_drawdown_pct, False)}** vs "
             f"母体 **{_pct(record.parent_max_drawdown_pct, False)}**"
         ),
-        f"**14日单侧符号检验**: {p_val_str}",
+        f"**逐日单侧符号检验**: {p_val_str}",
         (
-            f"**实测进度**: {_count(record.observed_hours)}/{record.target_hours} 小时桶 | "
+            f"**实测进度**: {_count(record.observed_hours)}/{_count(record.target_hours)} 小时桶 | "
             f"平仓成交: 母体 {_count(record.parent_trades)} 笔 / "
             f"挑战者 {_count(record.challenger_trades)} 笔"
         ),
@@ -757,6 +757,11 @@ class RaceJudgeDaemon:
         record.observed_hours = _opt_int(
             proof.get("observed_points", progress.get("paired_points"))
         )
+        required = _opt_int(progress.get("required_points"))
+        if required is not None and required > 0:
+            record.target_hours = required
+        elif (days := _opt_int(proof.get("days"))) is not None and days > 0:
+            record.target_hours = 24 * days + 1
         record.sign_test_p = _opt_float(proof.get("sign_test_p"))
         record.positive_days = int(proof.get("positive_days") or 0)
         record.paired_non_tie_days = int(proof.get("paired_non_tie_days") or 0)

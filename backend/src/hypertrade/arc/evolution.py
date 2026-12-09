@@ -87,6 +87,21 @@ from hypertrade.targets.registry import (
 _DEFAULT_LOAD_PROJECTION = load_projection
 
 
+class ResearchDirectionPolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    id: str = Field(pattern=r"^[a-f0-9]{64}$")
+    priority: list[Literal["signal_period", "risk_exit", "filter_sizing"]]
+    use_history: bool = False
+    key_votes: dict[str, int] = Field(default_factory=dict, max_length=256)
+
+    @field_validator("priority")
+    @classmethod
+    def complete_order(cls, value: list[Any]) -> list[Any]:
+        if value and (len(value) != 3 or len(set(value)) != 3):
+            raise ValueError("research policy requires three distinct directions")
+        return value
+
+
 class EvolutionConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: bool = True
@@ -97,6 +112,7 @@ class EvolutionConfig(BaseModel):
     launch_days: int = Field(default=7, ge=0, le=14)
     # Cheap deterministic researcher for launch/proactive exploration missions.
     exploration_provider: Literal["research", "rule_tweak"] = "research"
+    research_direction_policy: ResearchDirectionPolicy | None = None
     exploration_cooldown_hours: int = Field(default=24, ge=1, le=720)
     emergency_enabled: bool = True
     observed_gap_fallback_enabled: bool = True
@@ -860,6 +876,18 @@ class EvolutionService:
                     if exploration and config.exploration_provider == "rule_tweak"
                     else config.research_provider
                 )
+                selected = config.research_direction_policy
+                if (selected and config.target_id == "bitpro"
+                        and provider_name == RULE_TWEAK_PROVIDER):
+                    from hypertrade.arc.rule_tweak import research_direction_order
+
+                    context["research_policy_id"] = selected.id
+                    context["research_key_votes"] = selected.key_votes
+                    context["research_stable_key_order"] = selected.use_history
+                    context["research_direction_order"] = research_direction_order(
+                        list(selected.priority), selected.use_history,
+                        [r for r in memory if r.get("type") == "forward_outcome"],
+                    )
                 research_windows = ResearchWindowsV1.model_validate(context["research_windows"])
                 timeframe = context["baseline"]["strategy_spec"]["timeframe"]
                 goal = ARCGoalV1(
