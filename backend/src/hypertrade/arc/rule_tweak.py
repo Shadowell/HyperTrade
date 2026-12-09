@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+from collections import Counter
 from typing import TYPE_CHECKING, Any
 
 from hypertrade.arc.contracts import RULE_TWEAK_PROVIDER
@@ -88,6 +89,27 @@ _ORDERING_PAIRS = (
 )
 _MOMENTUM_EXIT_KEY = "momentum_exit_min_abs_pct"
 _MOMENTUM_ENTER_KEY = "momentum_enter_min_abs_pct"
+
+
+def research_direction_order(
+    priority: list[str], use_history: bool, evidence: list[dict[str, Any]]
+) -> list[str]:
+    """Use only single-change, settled Paper races to break direction preferences."""
+    order = list(priority)
+    if use_history:
+        scores: Counter[str] = Counter()
+        for row in evidence:
+            changes = row.get("changes") or {}
+            params = changes.get("parameter_changes") or {}
+            verdict = row.get("verdict")
+            if (
+                verdict in {"won", "lost_exam", "lost_futility"}
+                and len(params) == 1
+                and not changes.get("structural_changes")
+            ):
+                scores[parameter_dimension(next(iter(params)))] += 1 if verdict == "won" else -1
+        order.sort(key=lambda dim: -scores[dim])
+    return order
 
 
 def _current_value(baseline_config: dict[str, Any], key: str) -> Any:
@@ -438,12 +460,16 @@ class RuleTweakProvider:
         occupied_dims, occupied_params = occupied_slot_dimensions(relay, extra_active_changes)
         baseline_spec = (context.get("baseline") or {}).get("strategy_spec") or {}
         baseline_config = baseline_spec.get("baseline_config") or {}
+        # Paired research keeps the RNG seed common while ARC namespaces stay independent.
+        seed = context.get("policy_pair_seed", projection.mission_id)
+        key_votes = context.get("research_key_votes") or {}
+        priority = context.get("research_direction_order") or []
         untried = [
             changes
             for changes in parameter_neighbours(
                 policy,
                 baseline_config,
-                seed=projection.mission_id,
+                seed=seed,
                 extra_active_changes=extra_active_changes,
             )
             if changes not in requested
@@ -464,15 +490,21 @@ class RuleTweakProvider:
             }
             occupied_dim_set = set(occupied_dims)
             occupied_param_set = set(occupied_params)
-            changes = min(
-                untried,
-                key=lambda item: (
-                    parameter_dimension(str(next(iter(item)))) in requested_dims,
-                    parameter_dimension(str(next(iter(item)))) in occupied_dim_set,
-                    str(next(iter(item))) in requested_keys,
-                    str(next(iter(item))) in occupied_param_set,
-                ),
-            )
+
+            def rank(item: dict[str, int | float]) -> tuple[bool, bool, bool, bool, int, int, str]:
+                key = next(iter(item))
+                dimension = parameter_dimension(key)
+                return (
+                    dimension in requested_dims,
+                    dimension in occupied_dim_set,
+                    key in requested_keys,
+                    key in occupied_param_set,
+                    priority.index(dimension) if dimension in priority else len(priority),
+                    -key_votes.get(key, 0),
+                    key if context.get("research_stable_key_order") else "",
+                )
+
+            changes = min(untried, key=rank)
             refs = _evidence_refs(context)
             if not refs:
                 return self._call(

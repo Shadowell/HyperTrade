@@ -417,6 +417,7 @@ class ForwardOutcomeLedger:
         *,
         target_id: str,
         strategy_id: object,
+        as_of: datetime | None = None,
         ancestors: int = 3,
         limit: int = 8,
     ) -> list[dict[str, Any]]:
@@ -433,6 +434,11 @@ class ForwardOutcomeLedger:
             ArcForwardOutcome.ended_at.desc(),
             ArcForwardOutcome.created_at.desc(),
         )
+        known = [] if as_of is None else [
+            ArcForwardOutcome.ended_at <= as_of,
+            ArcForwardOutcome.created_at <= as_of,
+            ArcForwardOutcome.updated_at <= as_of,
+        ]
         chain = [str(strategy_id)]
         with self.db.session() as session:
             for _ in range(max(0, ancestors)):
@@ -442,6 +448,7 @@ class ForwardOutcomeLedger:
                         ArcForwardOutcome.target_id == target_id,
                         ArcForwardOutcome.challenger_strategy_id == chain[-1],
                         ArcForwardOutcome.verdict == "won",
+                        *known,
                     )
                     .order_by(*ordering)
                     .limit(1)
@@ -459,6 +466,7 @@ class ForwardOutcomeLedger:
                     ArcForwardOutcome.parent_strategy_id.in_(chain),
                     ArcForwardOutcome.verdict.in_(EVIDENCE_VERDICTS),
                     ArcForwardOutcome.lineage_status == "linked",
+                    *known,
                 )
                 .order_by(*ordering)
                 .limit(max(0, limit))

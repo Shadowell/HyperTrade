@@ -114,3 +114,22 @@ uv run pytest tests/test_evolution_effectiveness.py tests/test_evolution_alerts.
 ## 自愈证据边界（2026-10-11）
 
 旧自愈参数建议不代表已验证候选。缺少不可变候选回测回执时验证失败，不借用母策略结果，不发送成功通知或启动 Paper；正常 ARC 来源变体、同窗验证与审核流程仍负责自动研发。7 维归因复用执行证据合同，汇总回测指标不能推出交易路径或因果结论；数据缺口扫描保持 unavailable，不生成伪候选。
+
+
+## 研究方法的双轮配对实验
+
+在独立 CLI 进程运行下例。两组 ID 指向 HyperTrade 的真实母策略研究任务。每臂使用同一已归档的首次 `goal_compiled`、相同参数随机种子、同一资本和一次候选、三次逻辑回测预算。BitPro 可能为验证数据封存执行先决基线 job。实验只为已授权的独立研究变体请求回测，Paper 接力由原操作台裁决。
+
+```sh
+python -m hypertrade.evals.research_policy cycle /data/research-policy/trial-01 \
+  --source "$FIRST_MISSION" --fresh-source "$LATER_MISSION" --days 7
+python -m hypertrade.evals.research_policy status /data/research-policy/trial-01
+```
+
+`--source` 和 `--fresh-source` 均可重复。两批任务在分派前冻结。每个验证窗口从任务已知时间之后开始，第二批任务的截止日必须晚于第一批所有验证窗口末日。两个窗口均闭合才能得到完整的两轮结果。命令返回 pending 时以相同参数重跑，会读取 SQLite 中相同的 AVO 账本和回测操作键。目录含私有研究源码，应放在持久、限权的数据卷。代码版本变化会阻止续跑旧批次。
+
+A 使用已有 rule_tweak 同维交错的邻域顺序。B 保留同一授权集合与占位约束，按冻结时可见的单改动 Paper 胜负排序，平局依次研究退出、过滤、周期，同维初始候选按参数键稳定排序。主指标为该候选在双方执行身份一致的 BitPro 样本外回测中交易数大于零、扣费净收益严格超过母体且最大回撤不增加；原 AVO 严格门禁单独保留。双方同窗母体指标、封存清单、运行时和成本必须一致。完成状态包含跳过与未知，报告逐任务结果及分母。
+
+每个方向不同且一胜一负的配对为成功方向加一票，为失败方向减一票。同一方向内保留成功与失败参数的净票数，只调整已经授权的邻域候选顺序。按净票数对当前方向排序，可生成一个子规则并附上反例任务、双方回测 ID 和父版本。无差异证据时停止。第二轮只允许比较当前版本和这个新版本。至少两个不同母策略的全部登记配对同时满足样本外优势、BitPro 挑战者 Paper 胜出且对照臂明确判负，才有资格切换默认研究方法。超时、取消、缺成本或未参加 Paper 均不能满足门槛。
+
+`freeze` 与 `run` 可分别执行单轮，`run` 可补读迟到的 Paper 结局。在运行账户有相应权限时，`activate` 将已通过的规则绑定到后续 BitPro rule_tweak 研究；`rollback` 恢复前一版本。两者都校验操作者当前的研究规则身份及既有配置 revision。现有 Paper 实例与进行中任务持续使用原有版本。

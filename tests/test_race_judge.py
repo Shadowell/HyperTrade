@@ -1022,3 +1022,18 @@ def test_a_readmitted_challenger_clears_the_recorded_outcome(tmp_path: Path) -> 
     assert again.state == "observing" and again.outcome_recorded is False
     [row] = _outcome_rows(daemon)
     assert row.verdict == "lost_futility"  # the ledger keeps the earlier race's verdict
+
+
+def test_current_bitpro_exam_size_comes_from_proof(tmp_path: Path) -> None:
+    adapter = MagicMock(spec=BitProToolAdapter)
+    data = _eligible_status("e" * 64, auto_enabled=True)
+    data["proof"].update(days=7, progress={"required_points": 169},
+                         paired_non_tie_days=7, gate_alpha=0.05/3)
+    adapter.paper_relay_status.return_value = data
+    daemon = RaceJudgeDaemon(bitpro_adapter=adapter, state_file=tmp_path / "state.json")
+    with patch("hypertrade.paper.race_judge.dispatch_race_feishu_card", return_value=(True, "ok")):
+        record = daemon.evaluate_pair(1, 2, generation=2)
+    assert record.target_hours == 169
+    _, message = _card_text(record, "ELIGIBLE")
+    assert "/169 小时桶" in message and "至少赢 7 天" in message
+    assert "14日" not in message
